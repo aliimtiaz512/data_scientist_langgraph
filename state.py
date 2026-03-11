@@ -1,0 +1,16 @@
+from typing import TypedDict, Annotated, List, Dict, Any
+import operator
+from langchain_core.messages import BaseMessage
+
+class EDAState(TypedDict):
+    # Core Data
+    file_path: str
+    dataset_profile: str  # Summarized metadata (shape, dtypes, missing, head)
+    
+    # AI Output
+    analysis_plan: List[Dict[str, Any]]  # The JSON array of plots to build
+    
+    # Conversational HITL
+    messages: Annotated[List[BaseMessage], operator.add]
+    human_feedback: str # Captured from UI, empty if approved
+    error_message: str
