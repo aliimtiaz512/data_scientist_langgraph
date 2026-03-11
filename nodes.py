@@ -19,7 +19,10 @@ class PlotInstruction(BaseModel):
     reasoning: str = Field(description="Explanation for the human of why this plot was chosen.")
 
 class AnalysisPlan(BaseModel):
-    plan: List[PlotInstruction] = Field(description="List of exactly 5 plot instructions to generate.")
+    plan: List[PlotInstruction] = Field(default_factory=list, description="List of highly confident plots. Return an EMPTY LIST [] if you are confused or need clarification.")
+    needs_clarification: bool = Field(description="Set to true if you are confused, do not know the target variable, or need human input.")
+    clarification_message: str = Field(description="If confused, ask the user a specific question here (e.g. 'What is the target variable?'). Else empty.")
+    clarification_options: List[str] = Field(default_factory=list, description="If confused, provide multiple-choice options for the user. Else empty.")
 
 # --- Nodes ---
 
@@ -49,7 +52,15 @@ def analysis_planner(state: EDAState):
     
     # Construct exact message history
     if not state.get("messages"):
-        sys_msg = SystemMessage(content="You are an AI Data Scientist. You analyze dataset profiles and determine exactly 5 optimal plots. Pick specific plot types (e.g. histogram, scatterplot, countplot, barplot, heatmap). EXPLAIN your reasoning for each.")
+        prompt = (
+            "You are an elite AI Data Scientist. Your job is to plan an initial EDA strategy.\n\n"
+            "CRITICAL RULES:\n"
+            "1. DO NOT GUESS the target variable. If you don't confidently know what the user wants to predict or analyze, you MUST set 'needs_clarification' to true, leave 'plan' EMPTY, and ask the user what the target variable or main goal is.\n"
+            "2. DO NOT hallucinate 5 plots. If only 1 or 2 plots are logically required, ONLY return those 1 or 2. Never plot meaningless IDs or irrelevant columns against each other.\n"
+            "3. If any column names or data types look confusing, set 'needs_clarification' to true, leave 'plan' EMPTY, and ask the user to explain them.\n"
+            "4. If 'needs_clarification' is true, ALWAYS provide 2-4 likely 'clarification_options' as a multiple choice list for the user to quickly answer."
+        )
+        sys_msg = SystemMessage(content=prompt)
         human_msg = HumanMessage(content=f"Dataset Profile:\n{state.get('dataset_profile')}")
         msgs_to_send = [sys_msg, human_msg]
     else:
@@ -57,7 +68,7 @@ def analysis_planner(state: EDAState):
         msgs_to_send = state["messages"].copy()
         feedback = state.get("human_feedback", "").strip()
         if feedback:
-            msgs_to_send.append(HumanMessage(content=f"USER FEEDBACK (You must incorporate this): {feedback}. Create a completely revised set of 5 plots."))
+            msgs_to_send.append(HumanMessage(content=f"USER FEEDBACK (You must incorporate this): {feedback}. Re-evaluate and answer the confusion or revise your plots based on this feedback."))
             
     # Get structured response
     result_obj = structured_llm.invoke(msgs_to_send)
@@ -70,7 +81,10 @@ def analysis_planner(state: EDAState):
     return {
         "analysis_plan": plan_dicts, 
         "messages": new_messages,
-        "human_feedback": "" # Flush feedback state
+        "human_feedback": "", # Flush feedback state
+        "needs_clarification": getattr(result_obj, "needs_clarification", False),
+        "llm_question": getattr(result_obj, "clarification_message", ""),
+        "llm_options": getattr(result_obj, "clarification_options", [])
     }
 
 def human_review(state: EDAState):
@@ -78,6 +92,12 @@ def human_review(state: EDAState):
     Dummy node that acts purely as our pause anchor for the HITL interruption.
     """
     return {}
+
+def route_after_planner(state: EDAState):
+    """Router: if LLM is confused, go to human. Else, execute plots."""
+    if state.get("needs_clarification"):
+        return "human"
+    return "execute"
 
 def route_feedback(state: EDAState):
     """Router: if human gave feedback, go back to replan. Else, execute plots."""

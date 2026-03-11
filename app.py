@@ -72,47 +72,84 @@ with st.sidebar:
                 }
                 for chunk in st.session_state.app.stream(initial_state, config=config, stream_mode="values"):
                     pass
-                st.session_state.status = "paused"
+                
+                current_state = st.session_state.app.get_state(config)
+                if len(current_state.next) > 0:
+                    st.session_state.status = "paused"
+                else:
+                    st.session_state.status = "finished"
 
 # Main Screen Logic
 if st.session_state.status == "paused":
     st.markdown("### 🛑 Human-in-the-Loop Review")
-    st.info("The AI has constructed a 5-step master plan. Review its reasoning and properties before giving approval.")
-    
     current_state = st.session_state.app.get_state(config)
-    plan = current_state.values.get("analysis_plan", [])
     
-    # Display the plan beautifully with the Reasoning outputs
-    for i, step in enumerate(plan):
-        with st.expander(f"Plot {i+1}: {step['plot_type'].capitalize()} ({step['category']}) - Features: {step['features']}", expanded=True):
-            st.markdown(f"**AI Reasoning:** *{step['reasoning']}*")
+    needs_clarification = current_state.values.get("needs_clarification", False)
 
-    st.markdown("---")
-    st.markdown("#### 🗣️ Conversational Feedback")
-    user_feedback = st.text_input("Not what you had in mind? Tell the AI to redraw something else (e.g. 'I do not want a heatmap, make a pie chart instead or focus on Age').")
-    
-    col1, col2 = st.columns(2)
-    with col1:
-        if st.button("✅ Approve Plan & Draw Graphs", type="primary", use_container_width=True):
-            with st.spinner("Executing Python charts..."):
-                # Pass forward with blank feedback so router knows to execute
-                st.session_state.app.update_state(config, {"human_feedback": ""})
+    if needs_clarification:
+        st.warning("The AI is confused and needs your input before proceeding!")
+        st.markdown(f"**Question:** {current_state.values.get('llm_question')}")
+        options = current_state.values.get("llm_options", [])
+        
+        selected_option = ""
+        if options:
+            selected_option = st.radio("Select an option:", options)
+            
+        custom_feedback = st.text_input("Or write custom feedback if the options aren't what you want:")
+        
+        if st.button("Submit Feedback", use_container_width=True):
+            feedback = custom_feedback if custom_feedback.strip() else selected_option
+            with st.spinner("AI is rethinking its plan based on your feedback..."):
+                st.session_state.app.update_state(config, {"human_feedback": feedback})
                 for chunk in st.session_state.app.stream(None, config=config, stream_mode="values"):
                     pass
-            st.session_state.status = "finished"
-            st.rerun()
             
-    with col2:
-        if st.button("🔄 Send Feedback to AI", use_container_width=True):
-            if user_feedback.strip() == "":
-                st.warning("Please enter feedback before submitting.")
+            new_state = st.session_state.app.get_state(config)
+            if len(new_state.next) == 0:
+                st.session_state.status = "finished"
             else:
-                with st.spinner("AI is rethinking its plan based on your feedback..."):
-                    # Update state with user string, Stream forward to execute the routing loop!
-                    st.session_state.app.update_state(config, {"human_feedback": user_feedback})
+                st.session_state.status = "paused"
+            st.rerun()
+    else:
+        st.info("The AI has constructed a master plan. Review its reasoning and properties before giving approval.")
+        plan = current_state.values.get("analysis_plan", [])
+        for i, step in enumerate(plan):
+            with st.expander(f"Plot {i+1}: {step['plot_type'].capitalize()} ({step['category']}) - Features: {step['features']}", expanded=True):
+                st.markdown(f"**AI Reasoning:** *{step['reasoning']}*")
+
+        st.markdown("---")
+        st.markdown("#### 🗣️ Conversational Feedback")
+        user_feedback = st.text_input("Not what you had in mind? Tell the AI to redraw something else (e.g. 'I do not want a heatmap, make a pie chart instead or focus on Age').")
+        
+        col1, col2 = st.columns(2)
+        with col1:
+            if st.button("✅ Approve Plan & Draw Graphs", type="primary", use_container_width=True):
+                with st.spinner("Executing Python charts..."):
+                    st.session_state.app.update_state(config, {"human_feedback": ""})
                     for chunk in st.session_state.app.stream(None, config=config, stream_mode="values"):
                         pass
+                new_state = st.session_state.app.get_state(config)
+                if len(new_state.next) == 0:
+                    st.session_state.status = "finished"
+                else:
+                    st.session_state.status = "paused"
                 st.rerun()
+                
+        with col2:
+            if st.button("🔄 Send Feedback to AI", use_container_width=True):
+                if user_feedback.strip() == "":
+                    st.warning("Please enter feedback before submitting.")
+                else:
+                    with st.spinner("AI is rethinking its plan..."):
+                        st.session_state.app.update_state(config, {"human_feedback": user_feedback})
+                        for chunk in st.session_state.app.stream(None, config=config, stream_mode="values"):
+                            pass
+                    new_state = st.session_state.app.get_state(config)
+                    if len(new_state.next) == 0:
+                        st.session_state.status = "finished"
+                    else:
+                        st.session_state.status = "paused"
+                    st.rerun()
 
 elif st.session_state.status == "finished":
     st.markdown("### ✅ Visuals Generated")

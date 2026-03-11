@@ -1,6 +1,6 @@
 from langgraph.graph import StateGraph, START, END
 from state import EDAState
-from nodes import dataset_profiler, analysis_planner, human_review, route_feedback, plot_executor
+from nodes import dataset_profiler, analysis_planner, human_review, route_feedback, plot_executor, route_after_planner
 from langgraph.checkpoint.memory import MemorySaver
 
 workflow = StateGraph(EDAState)
@@ -14,7 +14,15 @@ workflow.add_node("PlotExecutor", plot_executor)
 # 2. Define standard forward edges
 workflow.add_edge(START, "DatasetProfiler")
 workflow.add_edge("DatasetProfiler", "AnalysisPlanner")
-workflow.add_edge("AnalysisPlanner", "HumanReview")
+
+workflow.add_conditional_edges(
+    "AnalysisPlanner",
+    route_after_planner,
+    {
+        "human": "HumanReview",
+        "execute": "PlotExecutor"
+    }
+)
 
 # 3. Add Magic Loop (Conditional Edge out of the Human Review Node)
 workflow.add_conditional_edges(

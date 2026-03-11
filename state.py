@@ -10,6 +10,9 @@ class EDAState(TypedDict):
     
     # AI Output
     analysis_plan: List[Dict[str, Any]]  # The JSON array of plots to build
+    needs_clarification: bool
+    llm_question: str
+    llm_options: List[str]
     
     # Conversational HITL
     messages: Annotated[List[BaseMessage], operator.add]
