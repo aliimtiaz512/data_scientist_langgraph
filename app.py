@@ -2,6 +2,7 @@ import streamlit as st
 import pandas as pd
 import glob
 import os
+import tempfile
 from langgraph.checkpoint.memory import MemorySaver
 from main import workflow
 
@@ -14,7 +15,9 @@ st.markdown("Upload a dataset, let the AI suggest 5 charts with reasoning, and i
 # Initialize session state variables safely
 def init_state():
     if "thread_id" not in st.session_state:
-        st.session_state.thread_id = "thread_1"
+        st.session_state.thread_id = f"thread_{os.urandom(4).hex()}"
+    if "temp_dir" not in st.session_state:
+        st.session_state.temp_dir = tempfile.TemporaryDirectory()
     if "memory" not in st.session_state:
         st.session_state.memory = MemorySaver()
     if "app" not in st.session_state:
@@ -27,25 +30,46 @@ def init_state():
 
 init_state()
 config = {"configurable": {"thread_id": st.session_state.thread_id}}
+workspace_path = st.session_state.temp_dir.name
+
+def reset_session():
+    # Cleanup old explicit temp folder if it exists
+    if "temp_dir" in st.session_state:
+        st.session_state.temp_dir.cleanup()
+    # Create entirely new session UUID and directory
+    st.session_state.temp_dir = tempfile.TemporaryDirectory()
+    st.session_state.thread_id = f"thread_{os.urandom(4).hex()}"
+    st.session_state.status = "idle"
 
 # Sidebar for file upload
 with st.sidebar:
     st.header("1. Upload Data")
-    uploaded_file = st.file_uploader("Upload a CSV file", type=["csv"])
+    
+    def on_upload_change():
+        # When a new file is dropped in, clear the old session and start fresh
+        reset_session()
+        
+    uploaded_file = st.file_uploader("Upload a CSV file", type=["csv"], key="file_upload", on_change=on_upload_change)
     
     if uploaded_file is not None:
-        with open("data.csv", "wb") as f:
+        file_path = os.path.join(workspace_path, "data.csv")
+        with open(file_path, "wb") as f:
             f.write(uploaded_file.getbuffer())
-        st.success("File uploaded globally!")
+        st.success("File securely uploaded to a temporary session workspace!")
         
         st.markdown("---")
         st.header("2. AI Analysis")
         if st.button("Generate Plan", use_container_width=True):
-            for img in glob.glob("plot_*.png"):
+            # Clean up old plots in the temp folder before starting
+            for img in glob.glob(os.path.join(workspace_path, "plot_*.png")):
                 os.remove(img)
                 
             with st.spinner("AI is studying your dataset..."):
-                initial_state = {"file_path": "data.csv", "messages": []}
+                initial_state = {
+                    "file_path": file_path, 
+                    "workspace_dir": workspace_path,
+                    "messages": []
+                }
                 for chunk in st.session_state.app.stream(initial_state, config=config, stream_mode="values"):
                     pass
                 st.session_state.status = "paused"
@@ -101,19 +125,18 @@ elif st.session_state.status == "finished":
     st.markdown("---")
     st.markdown("#### Gallery")
     
-    plots = glob.glob("plot_*.png")
+    plots = glob.glob(os.path.join(workspace_path, "plot_*.png"))
     if len(plots) > 0:
         cols = st.columns(2)
         for i, plot_file in enumerate(plots):
             with cols[i % 2]:
-                st.image(plot_file, caption=plot_file, use_container_width=True)
+                st.image(plot_file, caption=os.path.basename(plot_file), use_container_width=True)
     else:
         st.warning("No plot files found.")
         
     st.markdown("---")
     if st.button("Reset Session"):
-        st.session_state.thread_id = f"thread_{os.urandom(4).hex()}"
-        st.session_state.status = "idle"
+        reset_session()
         st.rerun()
 
 elif st.session_state.status == "idle":

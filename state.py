@@ -5,6 +5,7 @@ from langchain_core.messages import BaseMessage
 class EDAState(TypedDict):
     # Core Data
     file_path: str
+    workspace_dir: str # Isolated folder for the session
     dataset_profile: str  # Summarized metadata (shape, dtypes, missing, head)
     
     # AI Output

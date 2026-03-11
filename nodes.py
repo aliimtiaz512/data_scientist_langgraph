@@ -1,5 +1,6 @@
 import pandas as pd
 import json
+import os
 import matplotlib.pyplot as plt
 import seaborn as sns
 from langchain_openai import ChatOpenAI
@@ -145,7 +146,8 @@ def plot_executor(state: EDAState):
             plt.text(0.5, 0.5, f"Error: {e}", ha='center')
             
         plt.tight_layout()
-        filename = f"plot_{idx}_{cat}_{plot_type}.png"
+        workspace_dir = state.get("workspace_dir", ".")
+        filename = os.path.join(workspace_dir, f"plot_{idx}_{cat}_{plot_type}.png")
         plt.savefig(filename, dpi=300)
         print(f"-> Saved: {filename}")
         plt.close()
