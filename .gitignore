@@ -1,1 +1,18 @@
+# ── Secrets (NEVER commit these) ──
 .env
+.streamlit/secrets.toml
+
+# ── Python ──
+__pycache__/
+*.py[cod]
+*.pyo
+venv/
+.venv/
+
+# ── Generated files ──
+workspace/
+data/*_cleaned.csv
+
+# ── OS ──
+.DS_Store
+Thumbs.db

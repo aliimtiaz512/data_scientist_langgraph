@@ -1,6 +1,6 @@
 import pandas as pd
-import json
 import os
+import json
 import matplotlib.pyplot as plt
 import seaborn as sns
 from typing import Annotated, Literal, TypedDict, Dict, Any, List
@@ -10,6 +10,22 @@ from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph.message import add_messages
 from state import AgentState
+
+
+def _get_llm(json_mode: bool = False):
+    """Create a ChatOpenAI instance with the API key read at call-time.
+    This is the only reliable approach on Streamlit Cloud where
+    os.environ may be populated after module import."""
+    api_key = os.environ.get("OPENAI_API_KEY", "")
+    if not api_key:
+        raise ValueError(
+            "OPENAI_API_KEY is not set. "
+            "Add it to .streamlit/secrets.toml or the Streamlit Cloud dashboard."
+        )
+    kwargs = dict(model="gpt-4o", temperature=0, api_key=api_key)
+    if json_mode:
+        kwargs["model_kwargs"] = {"response_format": {"type": "json_object"}}
+    return ChatOpenAI(**kwargs)
 
 def get_df_info(df: pd.DataFrame) -> Dict[str, Any]:
     return {
@@ -29,7 +45,7 @@ def cleaner_planner(state: AgentState):
     if state.get("cleaning_plan"):
         return {}
         
-    llm = ChatOpenAI(model="gpt-4o", temperature=0, model_kwargs={"response_format": {"type": "json_object"}})
+    llm = _get_llm(json_mode=True)
     
     prompt = f"""You are an AI Data Scientist. Your current task is Data Cleaning and Target Variable Identification.
 Review this dataset profile:
@@ -100,7 +116,7 @@ def plot_planner(state: AgentState):
     if state.get("plot_plan"):
         return {}
         
-    llm = ChatOpenAI(model="gpt-4o", temperature=0, model_kwargs={"response_format": {"type": "json_object"}})
+    llm = _get_llm(json_mode=True)
     prompt = f"""You are an AI Data Scientist. Your current task is Planning Visualizations.
 Review the CLEANED dataset profile:
 {json.dumps(state['profile'], indent=2)}
@@ -213,7 +229,7 @@ def executor(state: AgentState):
     return {"plots": plots}
 
 def reporter(state: AgentState):
-    llm = ChatOpenAI(model="gpt-4o", temperature=0)
+    llm = _get_llm()
     prompt = f"""You are an AI Data Scientist. You have finished analyzing the dataset.
 Generate a Final Report summarizing what you did to this dataset and why.
 

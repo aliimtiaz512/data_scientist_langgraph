@@ -6,7 +6,35 @@ from dotenv import load_dotenv
 from langchain_core.messages import HumanMessage
 from graph import create_graph
 
-load_dotenv()
+# ─────────────────────────────────────────
+#  Secret / API-Key Loading
+#  Priority: st.secrets  →  .env file  →  error
+# ─────────────────────────────────────────
+def _load_api_key():
+    # 1️⃣  Streamlit Secrets (works locally via secrets.toml AND on Streamlit Cloud)
+    try:
+        key = st.secrets["OPENAI_API_KEY"]
+        if key:
+            os.environ["OPENAI_API_KEY"] = key
+            return
+    except (KeyError, FileNotFoundError):
+        pass
+
+    # 2️⃣  .env file fallback (local dev convenience)
+    load_dotenv()
+    if os.getenv("OPENAI_API_KEY"):
+        return
+
+    # 3️⃣  Neither found — show a clear error and stop
+    st.error(
+        "🔑 **OpenAI API key not found.**\n\n"
+        "Add it to `.streamlit/secrets.toml`:\n"
+        "```toml\nOPENAI_API_KEY = \"sk-...\"\n```\n"
+        "Or set the `OPENAI_API_KEY` environment variable."
+    )
+    st.stop()
+
+_load_api_key()
 
 st.set_page_config(
     page_title="AI Data Scientist",
